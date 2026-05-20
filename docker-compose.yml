@@ -1,0 +1,14 @@
+services:
+  app:
+    build: .
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      API_KEY: ${API_KEY:-dev-secret-key}
+      DB_PATH: /data/app.db
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - app-data:/data
+
+volumes:
+  app-data:
