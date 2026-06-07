@@ -68,6 +68,29 @@ def test_search_matches_title_and_description(client, auth_headers):
     assert titles == ["alpha doc", "beta"]
 
 
+def test_search_treats_special_characters_literally(client, auth_headers):
+    client.post("/tasks", json={"title": "50% off", "description": "sale"}, headers=auth_headers)
+    client.post("/tasks", json={"title": "snake_case", "description": "code"}, headers=auth_headers)
+    client.post("/tasks", json={"title": "plain", "description": "nothing"}, headers=auth_headers)
+    client.post("/tasks", json={"title": "quote ' here", "description": "x"}, headers=auth_headers)
+
+    # '%' must match the literal percent sign, not act as a wildcard returning everything.
+    pct = client.get("/tasks", params={"search": "%"}, headers=auth_headers)
+    assert [t["title"] for t in pct.json()] == ["50% off"]
+
+    # '_' must match the literal underscore, not any single character.
+    under = client.get("/tasks", params={"search": "_"}, headers=auth_headers)
+    assert [t["title"] for t in under.json()] == ["snake_case"]
+
+    # A single quote and SQL comment must be treated as literal text (no injection, no error).
+    quote = client.get("/tasks", params={"search": "'"}, headers=auth_headers)
+    assert [t["title"] for t in quote.json()] == ["quote ' here"]
+
+    dashes = client.get("/tasks", params={"search": "--"}, headers=auth_headers)
+    assert dashes.status_code == 200
+    assert dashes.json() == []
+
+
 def test_filters_combine(client, auth_headers):
     t1 = client.post("/tasks", json={"title": "match", "priority": 5}, headers=auth_headers).json()
     client.post("/tasks", json={"title": "match", "priority": 1}, headers=auth_headers)

@@ -46,3 +46,22 @@ def test_bulk_update_empty_list_returns_empty(client, auth_headers):
     response = client.patch("/tasks/bulk", json={"updates": []}, headers=auth_headers)
     assert response.status_code == 200
     assert response.json() == []
+
+
+def test_bulk_update_rolls_back_on_unknown_id(client, auth_headers):
+    t1 = _create(client, auth_headers, "first", priority=3)
+    t3 = _create(client, auth_headers, "last", priority=3)
+
+    payload = {
+        "updates": [
+            {"id": t1["id"], "fields": {"priority": 1}},
+            {"id": 999999, "fields": {"priority": 5}},
+            {"id": t3["id"], "fields": {"title": "renamed"}},
+        ]
+    }
+    response = client.patch("/tasks/bulk", json=payload, headers=auth_headers)
+    assert response.status_code == 400
+
+    persisted = {t["id"]: t for t in client.get("/tasks", headers=auth_headers).json()}
+    assert persisted[t1["id"]]["priority"] == 3
+    assert persisted[t3["id"]]["title"] == "last"

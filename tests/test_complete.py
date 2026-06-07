@@ -1,6 +1,3 @@
-import pytest
-
-
 def _create(client, auth_headers, title, parent_id=None):
     payload = {"title": title}
     if parent_id is not None:
@@ -28,7 +25,6 @@ def test_complete_task_with_all_subtasks_done(client, auth_headers):
     assert response.json()["status"] == "done"
 
 
-@pytest.mark.xfail(reason="under investigation — see ISSUES.md", strict=False)
 def test_cannot_complete_with_pending_subtasks(client, auth_headers):
     parent = _create(client, auth_headers, "parent")
     _create(client, auth_headers, "sub-a", parent_id=parent["id"])
