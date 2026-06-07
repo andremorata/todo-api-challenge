@@ -11,6 +11,11 @@ def _row_to_dict(row: sqlite3.Row | None) -> Optional[dict[str, Any]]:
     return dict(row) if row is not None else None
 
 
+def _escape_like(term: str) -> str:
+    """Escape LIKE wildcards so the term is matched as a literal substring."""
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 class TaskRepository:
     """Raw-SQL data access for tasks. Knows nothing about HTTP or business rules."""
 
@@ -58,9 +63,13 @@ class TaskRepository:
             params.append(_now_iso())
 
         if search:
+            like = f"%{_escape_like(search)}%"
             where.append(
-                f"(t.title LIKE '%{search}%' OR COALESCE(t.description, '') LIKE '%{search}%')"
+                "(t.title LIKE ? ESCAPE '\\' "
+                "OR COALESCE(t.description, '') LIKE ? ESCAPE '\\')"
             )
+            params.append(like)
+            params.append(like)
 
         if joins:
             sql += " " + " ".join(joins)
@@ -135,3 +144,9 @@ class TaskRepository:
     def list_subtasks(self, parent_id: int) -> list[dict[str, Any]]:
         cur = self.conn.execute("SELECT * FROM tasks WHERE parent_id = ?", (parent_id,))
         return [dict(r) for r in cur.fetchall()]
+
+    def commit(self) -> None:
+        self.conn.commit()
+
+    def rollback(self) -> None:
+        self.conn.rollback()
