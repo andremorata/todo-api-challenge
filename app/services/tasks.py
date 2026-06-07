@@ -66,23 +66,39 @@ class TaskService:
         return Task.model_validate(self._with_tags(row))
 
     def delete(self, task_id: int) -> None:
+        if self.repo.find_by_id(task_id) is None:
+            raise NotFoundError(f"Task {task_id} not found")
         for attachment in self.attachment_repo.list_for_task(task_id):
             self.attachment_store.delete(attachment["stored_path"])
         self.repo.delete(task_id)
 
     def bulk_update(self, items: list[BulkUpdateItem]) -> list[Task]:
-        """Apply each update in sequence."""
+        """Apply every update atomically: all of them commit, or none does."""
         updated_rows: list[dict[str, Any]] = []
-        for idx, item in enumerate(items):
-            fields_data = item.fields.model_dump(mode="json", exclude_unset=True)
-            row = self.repo.update(item.id, fields_data)
-            if row is None:
-                raise NotFoundError(f"item {idx}: task {item.id} not found")
-            updated_rows.append(row)
+        try:
+            for idx, item in enumerate(items):
+                fields_data = item.fields.model_dump(mode="json", exclude_unset=True)
+                row = self.repo.apply_update(item.id, fields_data)
+                if row is None:
+                    raise NotFoundError(f"item {idx}: task {item.id} not found")
+                updated_rows.append(row)
+        except Exception:
+            self.repo.rollback()
+            raise
+        self.repo.commit()
         return [Task.model_validate(self._with_tags(r)) for r in updated_rows]
 
     def complete(self, task_id: int) -> Task:
         if self.repo.find_by_id(task_id) is None:
             raise NotFoundError(f"Task {task_id} not found")
+        pending = [
+            sub
+            for sub in self.repo.list_subtasks(task_id)
+            if sub["status"] != TaskStatus.DONE.value
+        ]
+        if pending:
+            raise ConflictError(
+                f"Task {task_id} has {len(pending)} pending subtask(s)"
+            )
         row = self.repo.update(task_id, {"status": TaskStatus.DONE.value})
         return Task.model_validate(self._with_tags(row))
